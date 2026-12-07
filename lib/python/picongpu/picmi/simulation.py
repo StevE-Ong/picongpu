@@ -43,7 +43,7 @@ from picongpu.picmi.interaction import (
 )
 from picongpu.picmi.interaction.collision import Collision, CollisionalPhysicsSetup
 from picongpu.picmi.interaction.ionization.fieldionization import FieldIonization
-from picongpu.picmi.species import _STANDARD_SHAPES
+from picongpu.picmi.species import _STANDARD_SHAPES, pusher_translation
 from picongpu.picmi._species_requirements import (
     SimpleDensityOperation,
     SimpleMomentumOperation,
@@ -638,29 +638,46 @@ class Simulation(picmistandard.PICMI_Simulation):
         ``momentumPrev1``) into the corresponding ``Attribute`` requirements.
         Particle filters are registered from ``FilteredSpecies`` instead.
         """
+        custom_templates = bool(self.picongpu_template_dir)
+
+        def register_species_walk(one_species, functors):
+            while hasattr(one_species, "species"):
+                # A FilteredSpecies wraps the owner species; its filter
+                # accesses attributes just like any diagnostic functor, so
+                # register them on the (eventual) owner as well. This is
+                # needed for diagnostics (e.g. ParticleDump) that only read the
+                # species by name and never convert the wrapper.
+                if (filter_functor := getattr(one_species, "functor", None)) is not None:
+                    filter_functor._has_custom_templates = custom_templates
+                    one_species.species.register_requirements(filter_functor.get_required_attributes())
+                one_species = one_species.species
+            for functor in functors:
+                one_species.register_requirements(functor.get_required_attributes())
+
         for diagnostic in self.diagnostics:
             functors = [
                 functor
                 for name in ("functor", "deposition_functor")
                 if (functor := getattr(diagnostic, name, None)) is not None
             ] + [axis.functor for axis in getattr(diagnostic, "axes", None) or []]
-            if not functors:
-                continue
+            # Custom templates may extend speciesAttributes.param, so unknown
+            # attribute names must only be rejected when the packaged templates
+            # (and hence the Python registry) are authoritative.
+            for functor in functors:
+                functor._has_custom_templates = custom_templates
             species = getattr(diagnostic, "species", None)
             for one_species in species if isinstance(species, list) else [species]:
-                if one_species is None:
-                    continue
-                while hasattr(one_species, "species"):
-                    # A FilteredSpecies wraps the owner species; its filter
-                    # accesses attributes just like the diagnostic functor, so
-                    # register them on the (eventual) owner as well. This is
-                    # needed for diagnostics (e.g. DerivedFieldDump) that only
-                    # read the species by name and never convert the wrapper.
-                    if (filter_functor := getattr(one_species, "functor", None)) is not None:
-                        one_species.species.register_requirements(filter_functor.get_required_attributes())
-                    one_species = one_species.species
-                for functor in functors:
-                    one_species.register_requirements(functor.get_required_attributes())
+                if one_species is not None:
+                    register_species_walk(one_species, functors)
+
+        # Species wrapped in filters in interactions (collision pairs, screening
+        # species) access attributes exactly like diagnostic species, but are
+        # not reachable through ``self.diagnostics``.
+        for interaction in self.interactions or []:
+            members = [member for pair in getattr(interaction, "species_pairs", None) or [] for member in pair]
+            members += list(getattr(interaction, "screening_species", None) or [])
+            for one_species in members:
+                register_species_walk(one_species, [])
 
     def get_as_pypicongpu(self) -> pypicongpu.simulation.Simulation:
         """translate to PyPIConGPU object"""
@@ -668,71 +685,83 @@ class Simulation(picmistandard.PICMI_Simulation):
         self._check_huygens_surface_positions()
         self._register_functor_requirements()
 
-        all_species = chain.from_iterable(_entry_members(entry) for entry in self.species)
-        init_operations = organise_init_operations(
-            chain(*(s.get_operation_requirements() for s in sorted(all_species)))
-        )
-
-        typical_ppc = (
-            self.picongpu_typical_ppc
-            if self.picongpu_typical_ppc is not None
-            else _mid_window(map(lambda op: op.layout.ppc, filter(lambda op: hasattr(op, "layout"), init_operations)))
-        )
-        moving_window = (
-            None
-            if self.picongpu_moving_window_move_point is None
-            else pypicongpu.movingwindow.MovingWindow(
-                move_point=self.picongpu_moving_window_move_point,
-                stop_iteration=self.picongpu_moving_window_stop_iteration,
-            )
-        )
-        walltime = (
-            None if self.picongpu_walltime is None else pypicongpu.walltime.Walltime(walltime=self.picongpu_walltime)
-        )
+        all_species = list(chain.from_iterable(_entry_members(entry) for entry in self.species))
         time_steps = self.max_steps if self.max_steps is not None else math.ceil(self.max_time / self.time_step_size)
-        # We provide the default as last element and we'll only read the first element:
-        synchrotron_params = unique(
-            [x.synchrotron_parameters for x in self.interactions if isinstance(x, Synchrotron)]
-        ) + [SynchrotronParams()]
-        if len(synchrotron_params) > 2:
-            raise ValueError(
-                f"You have configured the Synchrotron extension multiple times with different arguments. This is not allowed! You gave {synchrotron_params[:-1]=}."
+        # Resolve composite pushers once for this translation so that the
+        # species definition and all secondary references (init operations,
+        # diagnostics, collisions) serialise the same single pusher.
+        with pusher_translation(all_species, time_steps):
+            init_operations = organise_init_operations(
+                chain(*(s.get_operation_requirements() for s in sorted(all_species)))
             )
-        # We need to make sure that bare collisions are merged into a setup,
-        # no matter if the interactions were assembled at construction time or later.
-        self.interactions = _validate_collisional_physics_setup(self.interactions)
-        # We provide the default as last element and we'll only read the first element:
-        collisions = [x for x in self.interactions if isinstance(x, CollisionalPhysicsSetup)] + [
-            CollisionalPhysicsSetup()
-        ]
 
-        return pypicongpu.simulation.Simulation(
-            species=map(
-                lambda s: s.get_as_pypicongpu(default_particle_shape=self.particle_shape),
-                sorted(chain.from_iterable(_entry_members(entry) for entry in self.species)),
-            ),
-            init_operations=init_operations,
-            typical_ppc=typical_ppc,
-            delta_t_si=self.time_step_size,
-            solver=self.solver.get_as_pypicongpu(),
-            customuserinput=self.picongpu_custom_user_input,
-            grid=self.solver.grid.get_as_pypicongpu(),
-            binomial_current_interpolation=self.solver.source_smoother is not None,
-            moving_window=moving_window,
-            walltime=walltime or Walltime(walltime=datetime.timedelta(hours=1)),
-            time_steps=time_steps,
-            laser=[ll.get_as_pypicongpu() for ll in self.lasers] or None,
-            background_field=self._get_background_field(),
-            output=self._generate_plugins(time_steps, self.particle_shape),
-            particle_filters=self._collect_particle_filters(),
-            base_density=self._get_base_density(),
-            synchrotron_params=synchrotron_params[0],
-            collisional_physics=collisions[0].get_as_pypicongpu(default_particle_shape=self.particle_shape),
-            min_weighting=self.picongpu_min_weighting,
-            precision=self.picongpu_precision,
-            precision_overrides=self.picongpu_precision_config.get_as_pypicongpu(),
-            memory_config=self.picongpu_memory_config.get_as_pypicongpu(),
-        )
+            typical_ppc = (
+                self.picongpu_typical_ppc
+                if self.picongpu_typical_ppc is not None
+                else _mid_window(
+                    map(lambda op: op.layout.ppc, filter(lambda op: hasattr(op, "layout"), init_operations))
+                )
+            )
+            moving_window = (
+                None
+                if self.picongpu_moving_window_move_point is None
+                else pypicongpu.movingwindow.MovingWindow(
+                    move_point=self.picongpu_moving_window_move_point,
+                    stop_iteration=self.picongpu_moving_window_stop_iteration,
+                )
+            )
+            walltime = (
+                None
+                if self.picongpu_walltime is None
+                else pypicongpu.walltime.Walltime(walltime=self.picongpu_walltime)
+            )
+            # We provide the default as last element and we'll only read the first element:
+            synchrotron_params = unique(
+                [x.synchrotron_parameters for x in self.interactions if isinstance(x, Synchrotron)]
+            ) + [SynchrotronParams()]
+            if len(synchrotron_params) > 2:
+                raise ValueError(
+                    f"You have configured the Synchrotron extension multiple times with different arguments. This is not allowed! You gave {synchrotron_params[:-1]=}."
+                )
+            # We need to make sure that bare collisions are merged into a setup,
+            # no matter if the interactions were assembled at construction time or later.
+            self.interactions = _validate_collisional_physics_setup(self.interactions)
+            # We provide the default as last element and we'll only read the first element:
+            collisions = [x for x in self.interactions if isinstance(x, CollisionalPhysicsSetup)] + [
+                CollisionalPhysicsSetup()
+            ]
+
+            return pypicongpu.simulation.Simulation(
+                species=map(
+                    lambda s: s.get_as_pypicongpu(
+                        default_particle_shape=self.particle_shape,
+                        time_step_size=self.time_step_size,
+                        num_steps=time_steps,
+                    ),
+                    sorted(all_species),
+                ),
+                init_operations=init_operations,
+                typical_ppc=typical_ppc,
+                delta_t_si=self.time_step_size,
+                solver=self.solver.get_as_pypicongpu(),
+                customuserinput=self.picongpu_custom_user_input,
+                grid=self.solver.grid.get_as_pypicongpu(),
+                binomial_current_interpolation=self.solver.source_smoother is not None,
+                moving_window=moving_window,
+                walltime=walltime or Walltime(walltime=datetime.timedelta(hours=1)),
+                time_steps=time_steps,
+                laser=[ll.get_as_pypicongpu() for ll in self.lasers] or None,
+                background_field=self._get_background_field(),
+                output=self._generate_plugins(time_steps, self.particle_shape),
+                particle_filters=self._collect_particle_filters(),
+                base_density=self._get_base_density(),
+                synchrotron_params=synchrotron_params[0],
+                collisional_physics=collisions[0].get_as_pypicongpu(default_particle_shape=self.particle_shape),
+                min_weighting=self.picongpu_min_weighting,
+                precision=self.picongpu_precision,
+                precision_overrides=self.picongpu_precision_config.get_as_pypicongpu(),
+                memory_config=self.picongpu_memory_config.get_as_pypicongpu(),
+            )
 
     def _get_base_density(self) -> float:
         return self.picongpu_base_density or 1.0e25

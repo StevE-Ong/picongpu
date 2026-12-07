@@ -99,6 +99,15 @@ TOML_EXPECTED = {
         "profile_template_content": "echo {{{my_rc_params_value}}}",
         "profile_template_path": "/path/to/my/profile-template",
     },
+    "conquering_new_cluster/picongpurc.toml": {
+        "profile_template_path": "/path/to/custom.profile",
+        "tbg_submit": "sbatch",
+        "tbg_tpl_file": "etc/picongpu/mysystem/gpu.tpl",
+        "pic_libs": "/path/to/where/dependencies/shall/be/installed",
+    },
+    "conquering_new_cluster/pic_deps_custom_script.toml": {
+        "pic_deps_script": "/path/to/my_dependencies_autoinstall.sh",
+    },
 }
 
 EXPECTED_FILES = {
@@ -461,6 +470,19 @@ EXPECTED_FILES = {
             ("species_shape_and_method_setup/include/picongpu/param/speciesDefinition.param", "shapes::PQS"),
         ],
     },
+    "selected_topics/composite_pusher.py": {
+        "no_run": True,
+        "files": [
+            "composite_pusher_setup/include/picongpu/param/speciesDefinition.param",
+        ],
+        "file_contains": [
+            # a step-dependent composite pusher with the generated activation functor
+            ("composite_pusher_setup/include/picongpu/param/speciesDefinition.param", "particles::pusher::Composite<"),
+            ("composite_pusher_setup/include/picongpu/param/speciesDefinition.param", "struct PusherActivation_"),
+            ("composite_pusher_setup/include/picongpu/param/speciesDefinition.param", "particles::pusher::Free"),
+            ("composite_pusher_setup/include/picongpu/param/speciesDefinition.param", "particles::pusher::Boris"),
+        ],
+    },
     "selected_topics/gaussian_bunch.py": {
         "no_run": True,
         "files": [
@@ -489,8 +511,10 @@ EXPECTED_FILES = {
         "no_run": True,
         "files": [
             "particle_functors_setup/etc/picongpu/N.cfg",
+            "particle_functors_setup/include/picongpu/param/binningSetup.param",
             "particle_functors_setup/include/picongpu/param/particleFilters.param",
             "particle_functors_setup/include/picongpu/param/fileOutput.param",
+            "particle_functors_setup/include/picongpu/param/speciesDefinition.param",
         ],
         "file_contains": [
             ("particle_functors_setup/etc/picongpu/N.cfg", "--electrons_energyHistogram.filter fast"),
@@ -499,6 +523,16 @@ EXPECTED_FILES = {
             ("particle_functors_setup/include/picongpu/param/fileOutput.param", "sim.unit.mass()"),
             # unit_factor pins the numeric getUnit() scale (no C++ code string)
             ("particle_functors_setup/include/picongpu/param/fileOutput.param", "return 1000000.0;"),
+            # extended attributes: scalar registry default, bool filter, vector probe
+            ("particle_functors_setup/include/picongpu/param/speciesDefinition.param", "particleId"),
+            ("particle_functors_setup/include/picongpu/param/speciesDefinition.param", "radiationMask"),
+            ("particle_functors_setup/include/picongpu/param/speciesDefinition.param", "probeE"),
+            ("particle_functors_setup/include/picongpu/param/binningSetup.param", "particle[particleId_]"),
+            ("particle_functors_setup/include/picongpu/param/particleFilters.param", "particle[radiationMask_]"),
+            (
+                "particle_functors_setup/include/picongpu/param/fileOutput.param",
+                "auto const [probeE_0,probeE_1,probeE_2] = particle[probeE_];",
+            ),
         ],
     },
     "selected_topics/units_and_constants.py": {
