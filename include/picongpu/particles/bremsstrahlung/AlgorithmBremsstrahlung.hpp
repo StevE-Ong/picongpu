@@ -274,6 +274,20 @@ namespace picongpu::particles::bremsstrahlung
             return vec * cosTheta + vecOrtho1 * (sinTheta * cosPhi) + vecOrtho2 * (sinTheta * sinPhi);
         }
 
+        /** Absolute momentum of a particle with the given kinetic energy
+         *
+         * @param Ekin kinetic energy, negative values are treated as zero
+         * @param mass particle mass
+         * @return absolute value of the momentum
+         */
+        DINLINE static float_X momentumOfEkin(float_X const Ekin, float_X const mass)
+        {
+            constexpr float_X c = sim.pic.getSpeedOfLight();
+            float_X const Ekin_norm = math::max(Ekin, float_X(0.0)) / (mass * c * c);
+            /* This is based on: (p / mc)^2 = (E_kin / mc^2)^2 + 2 * (E_kin / mc^2) */
+            return mass * c * math::sqrt(Ekin_norm * Ekin_norm + float_X(2.0) * Ekin_norm);
+        }
+
         /** Deflection and drag of the electron; returns the number of macro-photons to be created (0 or 1).
          *
          * Called for each particle of the source species.
@@ -357,10 +371,7 @@ namespace picongpu::particles::bremsstrahlung
             if constexpr(electron::EnergyLoss)
             {
                 float_X const energyLoss = ionDensity * pathLength * this->stoppingPowerFunctor(Ekin, kappaCutoff);
-                float_X const newEkin = math::max(Ekin - energyLoss, float_X(0.0));
-                float_X const newEkin_norm = newEkin / (mass * c * c);
-                /* This is based on: (p / mc)^2 = (E_kin / mc^2)^2 + 2 * (E_kin / mc^2) */
-                newMomAbs = mass * c * math::sqrt(newEkin_norm * newEkin_norm + float_X(2.0) * newEkin_norm);
+                newMomAbs = momentumOfEkin(Ekin - energyLoss, mass);
             }
             particle[momentum_] = mom_norm * (newMomAbs * weighting);
 
@@ -423,9 +434,20 @@ namespace picongpu::particles::bremsstrahlung
             childPhoton[momentum_] = this->scatterByTheta(worker, this->photonMom, theta);
             childPhoton[weighting_] = electronWeighting / static_cast<float_X>(photon::WEIGHTING_RATIO);
 
-            /* recoil, ultra-relativistic limit in terms of energy */
+            /* recoil: the electron loses the energy of the macro-photon and keeps its direction,
+             * the remaining momentum is taken up by the nucleus */
             if constexpr(electron::ElectronRecoil)
-                parentElectron[momentum_] = elMom - this->photonMom;
+            {
+                constexpr float_X c = sim.pic.getSpeedOfLight();
+                float_X const elMomAbs = pmacc::math::l2norm(elMom);
+                if(elMomAbs > float_X(0.0))
+                {
+                    float_X const Ekin = (gamma - float_X(1.0)) * mass * c * c;
+                    float_X const energyLoss = pmacc::math::l2norm(this->photonMom) * c / electronWeighting;
+                    float_X const newMomAbs = momentumOfEkin(Ekin - energyLoss, mass);
+                    parentElectron[momentum_] = elMom * (newMomAbs * electronWeighting / elMomAbs);
+                }
+            }
         }
     };
 } // namespace picongpu::particles::bremsstrahlung

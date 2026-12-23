@@ -91,7 +91,7 @@ namespace picongpu
                 constexpr bool EnergyLoss = true;
 
                 /** Recoil of the electron by an emitted macro-photon (true: on).
-                 * The photon momentum is subtracted along the electron momentum (ultra-relativistic limit).
+                 * The photon energy is subtracted from the kinetic electron energy, the electron direction is kept.
                  */
                 constexpr bool ElectronRecoil = true;
 
