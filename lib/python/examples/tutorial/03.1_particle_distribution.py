@@ -1,11 +1,10 @@
 #!/usr/bin/env -S uv run
 # /// script
-# requires-python = ">=3.11"
 # dependencies = [
 #   "matplotlib",
 #   "mpl_ascii",
 #   "numpy",
-#   "picongpu @ git+https://github.com/ComputationalRadiationPhysics/picongpu@dev#subdirectory=lib/python",
+#   "picongpu",
 #   "sympy"
 # ]
 # ///

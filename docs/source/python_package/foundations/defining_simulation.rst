@@ -1,6 +1,8 @@
 Defining Your Simulation
 ========================
 
+.. sectionauthor:: Julian Lenz
+
 Our frontend implements the `PICMI standard <https://picmi.readthedocs.io/en/latest/standard/standard.html>`__.
 This is a declarative Python interface for particle-in-cell simulation codes
 standardized in the community.
@@ -88,7 +90,7 @@ Input files can carry `PEP 723 inline script metadata <https://peps.python.org/p
 (all snippets in the repository carry it, too).
 Tools like `uv <https://docs.astral.sh/uv/>`__ and `pipx <https://pipx.pypa.io/>`__ and others can use this to install necessary dependencies on-the-fly.
 We recommend this approach to fix the version of PIConGPU you are running in your script.
-In order to do so, replace the ``@dev`` with a concrete ``@<commit hash>``.
+In order to do so, pin a concrete version (for example ``picongpu==<version>``).
 This will make your input file reproducible and clearly document the version to everyone encountering it.
 See :ref:`Running Your Simulation <python_package/foundations/running_simulation:Running Your Simulation>` for more details on actually running your script.
 
@@ -128,6 +130,13 @@ Each of them has its own deep-dive page in
 
 The separate :ref:`tutorial <python_package/tutorial:Tutorial: Setting up a simple LWFA>`
 then puts them together in a complete example.
+That complete input script is reproduced here for reference;
+it is checked in and exercised by the documentation test suite:
+
+.. dropdown:: The full LWFA example
+
+   .. literalinclude:: ../snippets/defining_simulation/lwfa_example.py
+      :language: python
 
 
 (De-)serializing a Simulation

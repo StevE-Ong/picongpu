@@ -53,7 +53,12 @@ class TestSpeciesShapeAndMethod(TestCase):
         self._assert_converts("other:quartic", "other:Acceleration", Shape.quartic, Pusher.Acceleration)
         self._assert_converts("other:counter", "other:Photon", Shape.counter, Pusher.Photon)
         self._assert_converts("other:quartic", "other:Probe", Shape.quartic, Pusher.Probe)
-        self._assert_converts("other:quartic", "other:Axel", Shape.quartic, Pusher.Axel)
+
+    def test_removed_axel_pusher_is_rejected(self):
+        # `Axel` was removed upstream (#4115); passing it must fail (not silently
+        # render an invalid `particles::pusher::Axel`).
+        with self.assertRaises(ValueError):
+            species(method="other:Axel").get_as_pypicongpu()
 
     def test_method_explicitly_set_does_not_crash(self):
         # Regression: picmistandard's _validate_method used to raise
@@ -286,3 +291,25 @@ class TestSpeciesShapeInheritsFromSimulation(TestCase):
         )
         converted = binner.get_as_pypicongpu(time_step_size=1.0, num_steps=4, default_particle_shape=sim.particle_shape)
         self.assertIs(converted.species[0].shape, Shape.linear)
+
+
+class TestChargeStateAtomicNumbers(TestCase):
+    """``charge_state`` needs the C++ ``atomicNumbers`` flag; detect it early."""
+
+    def test_bound_electrons_without_element_properties_raises(self):
+        from picongpu.pypicongpu.species.attribute.boundelectrons import BoundElectrons
+
+        electron = Species(name="electron", particle_type="electron")
+        electron.register_requirements([BoundElectrons()])
+        with self.assertRaisesRegex(ValueError, "atomic numbers"):
+            electron.get_as_pypicongpu()
+
+    def test_bound_electrons_with_element_properties_is_accepted(self):
+        from picongpu.pypicongpu.species.attribute.boundelectrons import BoundElectrons
+        from picongpu.pypicongpu.species.constant.elementproperties import ElementProperties
+        from picongpu.pypicongpu.species.util import Element
+
+        hydrogen = Species(name="hydrogen", particle_type="H")
+        hydrogen.register_requirements([BoundElectrons(), ElementProperties(element=Element("H"))])
+        # no ValueError
+        self.assertIsNotNone(hydrogen.get_as_pypicongpu())

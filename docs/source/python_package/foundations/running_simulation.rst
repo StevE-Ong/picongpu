@@ -1,6 +1,8 @@
 Running Your Simulation
 =======================
 
+.. sectionauthor:: Julian Lenz
+
 A PICMI input file is a simple Python script.
 As such, any way of executing a Python script works for running your simulation.
 In this section, we have compiled the most convenient and useful ways first
@@ -18,6 +20,12 @@ that nothing prevents us from calling ``simulation.run()`` or ``simulation.write
 multiple times in the same script (see :ref:`Defining Your Simulation <python_package/foundations/defining_simulation:Defining Your Simulation>` for inspirations on how to use this).
 For simplicity, the following guide assumes that a single simulation setup/run is handled
 but the concepts apply equally to multi-simulation scripts.
+
+.. seealso::
+
+   If you want to install the Python package once and reuse it across many
+   scripts, see :ref:`Installing the Python Package
+   <python_package/selected_topics/install:Installing the Python Package>`.
 
 Full Execution
 --------------
@@ -80,7 +88,7 @@ In this case, you can use one of the following:
         `pipx <https://pipx.pypa.io/>`__ installs and runs Python applications
         in isolated environments. Like ``uv``, ``pipx run`` reads the
         `PEP 723 inline script metadata <https://peps.python.org/pep-0723/>`__
-        and accepts git URLs.
+        and installs the declared dependencies.
         Install it with
 
         .. literalinclude:: ../snippets/running_simulation/pipx_install.sh
@@ -297,16 +305,16 @@ it might be beneficial to install PIConGPU manually
 (e.g., in order to harmonise the version used in a project).
 You can install PIConGPU via ``pip`` via:
 
-.. literalinclude:: ../snippets/running_simulation/pip_install_from_git.sh
+.. literalinclude:: ../snippets/running_simulation/pip_install.sh
    :language: bash
-   :start-after: BEGIN-PIP-INSTALL-FROM-GIT
-   :end-before: END-PIP-INSTALL-FROM-GIT
+   :start-after: BEGIN-PIP-INSTALL
+   :end-before: END-PIP-INSTALL
 
-We recommend to replace the ``@dev`` with a specific ``@<commit hash>`` to fix the version.
+We recommend to pin a specific version (for example ``picongpu==<version>``) to fix the version.
 We recommend to install into a `virtual environment <https://packaging.python.org/en/latest/guides/installing-using-pip-and-virtual-environments/>`__ (e.g. via `venv <https://docs.python.org/3/library/venv.html>`__, `uv <https://docs.astral.sh/uv/>`__, `mamba <https://mamba.readthedocs.io/>`__, ...)
 
-This has downloaded the full source code of PIConGPU under the hood
-and has made the Python library and tooling available.
+This has installed the PIConGPU Python package, including the bundled C++ sources,
+under the hood and has made the Python library and tooling available.
 You can simply run the script as Python script (from your environment):
 
 .. literalinclude:: ../snippets/running_simulation/python_input.sh
@@ -346,15 +354,15 @@ that they would have in the equivalent ``simulation.run()`` invocation.
 
 .. _running_simulation_legacy_workflow:
 
-Input for the Legacy Workflow
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Input for the Low-level Workflow
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 In your PICMI input script you can use ``simulation.write_input_file()``
 instead of ``simulation.run()``
 to write a simulation setup the specified location
 without executing it.
 
-If you are familiar with the legacy ``pic-create``/``pic-build``/``tbg`` interface of core PIConGPU (:ref:`TBG documentation <usage-tbg>`),
+If you are familiar with the low-level ``pic-create``/``pic-build``/``tbg`` interface of core PIConGPU (:ref:`TBG documentation <usage-tbg>`),
 you can use the generated setup in the same manner that you would have used a ``pic-create`` setup.
 Furthermore, you can find a tailored :ref:`profile <install-profile>` in ``workflow/scripts/picongpu.profile``.
 In effect, you can run:
@@ -370,7 +378,7 @@ You will still benefit in parts from the additional features like better metadat
 .. seealso::
 
    The :ref:`HPC Submission Internals <hpc-submission>` page
-   documents the generated submission machinery that this legacy block drives.
+   documents the generated submission machinery that this low-level block drives.
 
 Manual and Partial Workflow Execution
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
